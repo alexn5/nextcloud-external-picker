@@ -1,0 +1,22 @@
+# Nextcloud on http://localhost:8090 (admin / admin), the example website on http://localhost:8091.
+name: external-picker-dev
+
+services:
+  nextcloud:
+    image: nextcloud:35-apache
+    ports:
+      - 127.0.0.1:8090:80
+    environment:
+      SQLITE_DATABASE: nextcloud
+      NEXTCLOUD_ADMIN_USER: admin
+      NEXTCLOUD_ADMIN_PASSWORD: admin
+      NEXTCLOUD_TRUSTED_DOMAINS: localhost
+    volumes:
+      - ..:/var/www/html/custom_apps/external_picker:ro
+
+  example:
+    image: nginx:alpine
+    ports:
+      - 127.0.0.1:8091:80
+    volumes:
+      - ./example:/usr/share/nginx/html:ro

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<title>Nextcloud External Picker example</title>
+	<style>
+		body { font-family: system-ui, sans-serif; max-width: 48rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
+		label { display: block; margin: 0.5rem 0; }
+		input[type=text] { width: 20rem; }
+		pre { background: #f4f4f4; padding: 1rem; white-space: pre-wrap; word-break: break-all; }
+	</style>
+</head>
+<body>
+	<h1>Nextcloud External Picker example</h1>
+
+	<label>Nextcloud <input type="text" id="nextcloud" value="http://localhost:8090"></label>
+	<label>File types <input type="text" id="mimetypes" placeholder="e.g. image/*"></label>
+	<label><input type="checkbox" id="multiple" checked>Multiple files</label>
+	<button type="button" id="pick">Open picker</button>
+
+	<pre id="result">Nothing picked yet.</pre>
+
+	<script>
+		/** Resolves with [{ ticket, name, size, mimetype }], or null if nothing was picked. Rejects if Nextcloud failed. */
+		function pickFromNextcloud(nextcloudUrl, { mimetypes = [], multiple = false } = {}) {
+			return new Promise((resolve, reject) => {
+				const url = new URL('/index.php/apps/external_picker/pick', nextcloudUrl)
+				url.searchParams.set('origin', window.location.origin)
+				if (mimetypes.length) url.searchParams.set('mimetypes', mimetypes.join(','))
+				if (multiple) url.searchParams.set('multiple', '1')
+
+				const popup = window.open(url, 'external-picker', 'popup,width=960,height=700')
+				if (!popup) return resolve(null)
+
+				const nextcloudOrigin = new URL(nextcloudUrl).origin
+				function onMessage(event) {
+					if (event.origin !== nextcloudOrigin || event.source !== popup) return
+					if (event.data?.type === 'external-picker:error') finish(() => reject(new Error('Nextcloud could not send the files')))
+					else finish(() => resolve(event.data?.type === 'external-picker:files' ? event.data.files : null))
+				}
+				const watch = setInterval(() => popup.closed && finish(() => resolve(null)), 500)
+				function finish(settle) {
+					clearInterval(watch)
+					window.removeEventListener('message', onMessage)
+					settle()
+				}
+				window.addEventListener('message', onMessage)
+			})
+		}
+
+		document.getElementById('pick').addEventListener('click', async () => {
+			const nextcloud = document.getElementById('nextcloud').value
+			const mimetypes = document.getElementById('mimetypes').value.split(',').map((s) => s.trim()).filter(Boolean)
+			const multiple = document.getElementById('multiple').checked
+			const result = document.getElementById('result')
+
+			let files
+			try {
+				files = await pickFromNextcloud(nextcloud, { mimetypes, multiple })
+			} catch (error) {
+				result.textContent = error.message
+				return
+			}
+			if (!files) {
+				result.textContent = 'Nothing was picked.'
+				return
+			}
+			// A real website sends the tickets to its server, which downloads the files.
+			const download = new URL('/index.php/apps/external_picker/download', nextcloud)
+			result.textContent = files.map((file, i) => [
+				`${file.name} (${file.mimetype}, ${file.size} bytes)`,
+				`curl -X POST --data-urlencode 'ticket=${file.ticket}' --data-urlencode 'secret=YOUR_SECRET' -o file${i + 1} ${download}`,
+			].join('\n')).join('\n\n')
+		})
+	</script>
+</body>
+</html>
